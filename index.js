@@ -8,6 +8,23 @@ const { handleSpotifyRequest } = require('./spotify');
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const TOKEN_STORE = path.join(DATA_DIR, 'shops.json');
 
+// Keep customer-facing Turkish text ASCII-only in the source file. This avoids
+// mojibake if a deployment or browser editor reads the file with a legacy codec.
+const MESSAGES = Object.freeze({
+  shopifyTokenUnavailable: 'Shopify token al\u0131namad\u0131.',
+  shopifyTokenConfig: 'Shopify token al\u0131namad\u0131. Render env de\u011ferlerini kontrol edin.',
+  shopifyQueryFailed: 'Shopify sorgusu ba\u015far\u0131s\u0131z oldu.',
+  shopUndefined: 'Shopify ma\u011fazas\u0131 tan\u0131ml\u0131 de\u011fil.',
+  orderAndEmailRequired: 'Sipari\u015f numaras\u0131 ve e-posta gerekli.',
+  orderMismatch: 'Sipari\u015f bilgileri e\u015fle\u015fmedi.',
+  trackingPending: 'Bu sipari\u015f i\u00e7in kargo takip numaras\u0131 hen\u00fcz olu\u015fmam\u0131\u015f.',
+  envRequired: 'APP_URL, SHOPIFY_API_KEY ve SHOPIFY_API_SECRET env de\u011ferleri gerekli.',
+  validShopRequired: 'Ge\u00e7erli shop parametresi gerekli. \u00d6rnek: /auth?shop=renaogift.myshopify.com',
+  hmacFailed: 'Shopify HMAC do\u011frulanamad\u0131.',
+  authStateMismatch: 'Kurulum bilgileri eksik veya state e\u015fle\u015fmedi.',
+  unexpectedError: 'Beklenmeyen bir hata olu\u015ftu.',
+});
+
 const env = {
   port: Number(process.env.PORT || 8787),
   appUrl: String(process.env.APP_URL || '').replace(/\/$/, ''),
@@ -96,7 +113,7 @@ const requestClientCredentialsToken = async (shop) => {
   const data = await response.json();
 
   if (!response.ok || !data.access_token) {
-    throw new Error(data.error_description || data.error || 'Shopify token alÄ±namadÄ±.');
+    throw new Error(data.error_description || data.error || MESSAGES.shopifyTokenUnavailable);
   }
 
   clientCredentialsToken.accessToken = data.access_token;
@@ -215,7 +232,7 @@ const exchangeCodeForToken = async (shop, code) => {
   const data = await response.json();
 
   if (!response.ok || !data.access_token) {
-    throw new Error(data.error_description || data.error || 'Shopify token alÄ±namadÄ±.');
+    throw new Error(data.error_description || data.error || MESSAGES.shopifyTokenUnavailable);
   }
 
   return data.access_token;
@@ -225,7 +242,7 @@ const shopifyRequest = async (shop, path) => {
   const token = await getShopAccessToken(shop);
 
   if (!shop || !token) {
-    throw new Error('Shopify token alÄ±namadÄ±. Render env deÄerlerini kontrol edin.');
+    throw new Error(MESSAGES.shopifyTokenConfig);
   }
 
   const url = `https://${shop}/admin/api/${env.apiVersion}${path}`;
@@ -239,7 +256,7 @@ const shopifyRequest = async (shop, path) => {
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(typeof data.errors === 'string' ? data.errors : 'Shopify sorgusu baÅarÄ±sÄ±z oldu.');
+    throw new Error(typeof data.errors === 'string' ? data.errors : MESSAGES.shopifyQueryFailed);
   }
 
   return data;
@@ -314,7 +331,7 @@ const verifyOrder = async ({ orderNumber, email, shop: requestedShop }) => {
       status: 400,
       payload: {
         success: false,
-        error: 'Shopify maÄazasÄ± tanÄ±mlÄ± deÄil.',
+        error: MESSAGES.shopUndefined,
       },
     };
   }
@@ -324,7 +341,7 @@ const verifyOrder = async ({ orderNumber, email, shop: requestedShop }) => {
       status: 400,
       payload: {
         success: false,
-        error: 'SipariÅ numarasÄ± ve e-posta gerekli.',
+        error: MESSAGES.orderAndEmailRequired,
       },
     };
   }
@@ -347,7 +364,7 @@ const verifyOrder = async ({ orderNumber, email, shop: requestedShop }) => {
       status: 404,
       payload: {
         success: false,
-        error: 'SipariÅ bilgileri eÅleÅmedi.',
+        error: MESSAGES.orderMismatch,
       },
     };
   }
@@ -360,7 +377,7 @@ const verifyOrder = async ({ orderNumber, email, shop: requestedShop }) => {
       status: 404,
       payload: {
         success: false,
-        error: 'Bu sipariÅ iÃ§in kargo takip numarasÄ± henÃ¼z oluÅmamÄ±Å.',
+        error: MESSAGES.trackingPending,
       },
     };
   }
@@ -379,12 +396,12 @@ const handleAuth = (req, res, url) => {
   const shop = normalizeShop(url.searchParams.get('shop') || env.shop);
 
   if (!env.appUrl || !env.apiKey || !env.apiSecret) {
-    send(res, 500, 'APP_URL, SHOPIFY_API_KEY ve SHOPIFY_API_SECRET env deÄerleri gerekli.');
+    send(res, 500, MESSAGES.envRequired);
     return;
   }
 
   if (!shop) {
-    send(res, 400, 'GeÃ§erli shop parametresi gerekli. Ãrnek: /auth?shop=renaogift.myshopify.com');
+    send(res, 400, MESSAGES.validShopRequired);
     return;
   }
 
@@ -402,12 +419,12 @@ const handleAuthCallback = async (req, res, url) => {
   const cookieState = String(req.headers.cookie || '').match(/(?:^|; )renao_shopify_state=([^;]+)/)?.[1] || '';
 
   if (!verifyShopifyHmac(url.searchParams)) {
-    send(res, 401, 'Shopify HMAC doÄrulanamadÄ±.');
+    send(res, 401, MESSAGES.hmacFailed);
     return;
   }
 
   if (!shop || !code || !state || !safeCompare(state, cookieState)) {
-    send(res, 400, 'Kurulum bilgileri eksik veya state eÅleÅmedi.');
+    send(res, 400, MESSAGES.authStateMismatch);
     return;
   }
 
@@ -503,13 +520,25 @@ const server = http.createServer(async (req, res) => {
       500,
       {
         success: false,
-        error: error.message || 'Beklenmeyen bir hata oluÅtu.',
+        error: error.message || MESSAGES.unexpectedError,
       },
       origin
     );
   }
 });
 
-server.listen(env.port, () => {
-  console.log(`Renao kargo takip API listening on :${env.port}`);
-});
+if (require.main === module) {
+  server.listen(env.port, () => {
+    console.log(`Renao kargo takip API listening on :${env.port}`);
+  });
+}
+
+module.exports = {
+  MESSAGES,
+  buildCarrierTrackingUrl,
+  findTracking,
+  normalizeEmail,
+  normalizeOrderName,
+  normalizeShop,
+  server,
+};
