@@ -54,52 +54,14 @@ const loadShortLinks = () => {
   }
 };
 
-const saveShortLinks = () => {
-  fs.writeFileSync(shortLinksPath, JSON.stringify(shortLinks, null, 2));
-};
-
-const makeShortCode = (target) => {
-  let hash = 2166136261;
-  String(target).split('').forEach((character) => {
-    hash ^= character.charCodeAt(0);
-    hash = Math.imul(hash, 16777619);
-  });
-  return Math.abs(hash >>> 0).toString(36).slice(0, 7);
-};
-
-const getPublicBaseUrl = (req, origin) => {
-  if (env.publicBaseUrl) return env.publicBaseUrl.replace(/\/$/, '');
-  const host = req.headers.host || `127.0.0.1:${env.port}`;
-  const isLocalOrigin = (() => {
-    try {
-      return ['127.0.0.1', 'localhost'].includes(new URL(origin || '').hostname);
-    } catch (error) {
-      return false;
-    }
-  })();
-
-  if (origin && !isLocalOrigin) return origin.replace(/\/$/, '');
-  return `http://${host}`;
-};
-
-const createShortLink = (target, req, origin) => {
+// Render's filesystem is ephemeral. New QR codes therefore carry their target
+// URL directly instead of depending on a runtime-written lookup file. The
+// checked-in short-links.json remains read-only compatibility data for QR
+// codes that have already been printed.
+const createShortLink = (target) => {
   const normalizedTarget = String(target || '').trim();
   if (!/^https?:\/\//i.test(normalizedTarget)) return '';
-  if (shortLinks.urls[normalizedTarget]) {
-    return `${getPublicBaseUrl(req, origin)}/apps/renao-spotify/r/${shortLinks.urls[normalizedTarget]}`;
-  }
-
-  let code = makeShortCode(normalizedTarget);
-  let suffix = 0;
-  while (shortLinks.codes[code] && shortLinks.codes[code] !== normalizedTarget) {
-    suffix += 1;
-    code = `${makeShortCode(`${normalizedTarget}:${suffix}`)}`;
-  }
-
-  shortLinks.urls[normalizedTarget] = code;
-  shortLinks.codes[code] = normalizedTarget;
-  saveShortLinks();
-  return `${getPublicBaseUrl(req, origin)}/apps/renao-spotify/r/${code}`;
+  return normalizedTarget;
 };
 
 loadShortLinks();
