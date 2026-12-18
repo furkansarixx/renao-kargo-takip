@@ -3,6 +3,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const fetch = globalThis.fetch || require('node-fetch');
+const { read } = require('./resilience');
 const { handleSpotifyRequest } = require('./spotify');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -98,6 +99,7 @@ const requestClientCredentialsToken = async (shop) => {
   }
 
   const response = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    signal: AbortSignal.timeout(5000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -127,9 +129,6 @@ const getShopAccessToken = async (shop) => {
 
   const store = readTokenStore();
   if (store[shop]?.accessToken) return store[shop].accessToken;
-
-  const firstInstalledShop = Object.keys(store).find((installedShop) => store[installedShop]?.accessToken);
-  if (firstInstalledShop) return store[firstInstalledShop].accessToken;
 
   return requestClientCredentialsToken(shop);
 };
@@ -217,6 +216,7 @@ const buildAuthUrl = (shop, state) => {
 
 const exchangeCodeForToken = async (shop, code) => {
   const response = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    signal: AbortSignal.timeout(5000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -246,7 +246,7 @@ const shopifyRequest = async (shop, path) => {
   }
 
   const url = `https://${shop}/admin/api/${env.apiVersion}${path}`;
-  const response = await fetch(url, {
+  const response = await read(url, {
     headers: {
       'X-Shopify-Access-Token': token,
       Accept: 'application/json',
@@ -322,7 +322,7 @@ const loadFulfillments = async (shop, order) => {
 };
 
 const verifyOrder = async ({ orderNumber, email, shop: requestedShop }) => {
-  const shop = normalizeShop(env.shop) || normalizeShop(requestedShop);
+  const shop = normalizeShop(env.shop);
   const normalizedOrderName = normalizeOrderName(orderNumber);
   const normalizedEmail = normalizeEmail(email);
 
@@ -460,6 +460,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/ready') {
+      sendJson(res, 200, { ok: true, service: 'renao-tracking-music' }, origin);
+      return;
+    }
+
     if (req.method === 'GET' && url.pathname === '/health') {
       const shop = normalizeShop(env.shop);
       const store = readTokenStore();
@@ -520,7 +525,7 @@ const server = http.createServer(async (req, res) => {
       500,
       {
         success: false,
-        error: error.message || MESSAGES.unexpectedError,
+        error: MESSAGES.unexpectedError,
       },
       origin
     );

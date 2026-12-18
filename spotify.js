@@ -1,3 +1,4 @@
+const { read, catalogCache } = require('./resilience');
 const fs = require('fs');
 const path = require('path');
 const fetch = globalThis.fetch || require('node-fetch');
@@ -124,6 +125,7 @@ const getSpotifyToken = async () => {
 
   const auth = Buffer.from(`${env.clientId}:${env.clientSecret}`).toString('base64');
   const response = await fetch('https://accounts.spotify.com/api/token', {
+    signal: AbortSignal.timeout(4500),
     method: 'POST',
     headers: {
       Authorization: `Basic ${auth}`,
@@ -161,7 +163,7 @@ const mapTrack = (track) => ({
   artworkUrl60: pickArtwork(track.album?.images || []),
 });
 
-const searchTracks = async (query) => {
+const searchTracks = catalogCache(async (query) => {
   const token = await getSpotifyToken();
   const params = new URLSearchParams({
     q: query,
@@ -170,7 +172,7 @@ const searchTracks = async (query) => {
     market: 'TR',
   });
 
-  const response = await fetch(`https://api.spotify.com/v1/search?${params.toString()}`, {
+  const response = await read(`https://api.spotify.com/v1/search?${params.toString()}`, {
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json',
@@ -184,7 +186,7 @@ const searchTracks = async (query) => {
   }
 
   return Array.isArray(data.tracks?.items) ? data.tracks.items.map(mapTrack) : [];
-};
+}, 300);
 
 const normalizeSpotifyUri = (value) => {
   const uri = String(value || '').trim();
@@ -496,9 +498,10 @@ const makeStyledQrSvg = (text, size = 960) => {
 </svg>`;
 };
 
-const makeTransparentSpotifyCode = async (spotifyUri, size = 1280) => {
+const cachedCode = catalogCache(async key => {
+  const [spotifyUri, size] = JSON.parse(key);
   const sourceUrl = `https://scannables.scdn.co/uri/plain/png/FFFFFF/black/${normalizeCodeSize(size)}/${spotifyUri}`;
-  const response = await fetch(sourceUrl, { headers: { Accept: 'image/png' } });
+  const response = await read(sourceUrl, { headers: { Accept: 'image/png' } });
 
   if (!response.ok) {
     throw new Error('Spotify kod gorseli alinamadi.');
@@ -521,7 +524,9 @@ const makeTransparentSpotifyCode = async (spotifyUri, size = 1280) => {
   }
 
   return PNG.sync.write(png);
-};
+}, 64);
+
+const makeTransparentSpotifyCode = (uri, size) => cachedCode(JSON.stringify([uri, normalizeCodeSize(size)]));
 
 const handleRequest = async (req, res) => {
   const origin = req.headers.origin || env.allowedOrigin;
